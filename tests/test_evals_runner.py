@@ -124,6 +124,7 @@ class AgentLimitsTest(unittest.TestCase):
             "## Blind spots (not covered by the scanner)\n\n"
             "| Skill | Info |\n|---|---|\n| bundled-helper | bin/helper.bin |\n\n"
             "## Findings requiring review\n"
+            "### bundled-helper\n"
             "- bundled-helper (SAFE): blind spot\n\n"
             "## Assumptions\n"
             "- none\n"
@@ -132,9 +133,48 @@ class AgentLimitsTest(unittest.TestCase):
         self.assertIn("bundled-helper", blind)
         self.assertNotIn("Findings requiring review", blind)
         review = self.mod.markdown_section(doc, r"Findings\s+requiring\s+review\b")
+        self.assertIn("### bundled-helper", review)
         self.assertIn("bundled-helper (SAFE)", review)
         self.assertNotIn("Assumptions", review)
         self.assertEqual(self.mod.markdown_section(doc, r"Missing\s+section\b"), "")
+
+    def _check_skill_audit_body(self, body):
+        import shutil
+        import tempfile
+
+        workdir = tempfile.mkdtemp(prefix="aiwerk-test-audit-")
+        try:
+            project = self.mod.make_project(workdir, "custom")
+            self.mod.seed(project, "skill_audit")
+            now = self.mod.now_iso()
+            audit_page = self.mod.make_page(
+                "Installed skill security audit", "skill-audit", now, "aiwerk-skill-audit",
+                ["cli:skillspector scan .claude/skills --recursive --no-llm --format json"],
+                7, "high", body,
+            )
+            self.mod.write(os.path.join(project, ".aiwerk", "brain", "skill-audit.md"), audit_page)
+            idx_path = os.path.join(project, ".aiwerk", "brain", "index.md")
+            idx = self.mod.read(idx_path)
+            anchor = "| Page format and staleness rules |\n"
+            self.mod.write(
+                idx_path,
+                idx.replace(
+                    anchor,
+                    anchor + "| [skill-audit.md](skill-audit.md) | skill-audit | aiwerk-skill-audit | Installed skill security audit |\n",
+                ),
+            )
+            old_mode = os.environ.get("AIWERK_SKILLSPECTOR_MODE")
+            os.environ["AIWERK_SKILLSPECTOR_MODE"] = "installed"
+            try:
+                results = self.mod.check_case("skill-audit", project, "", None)
+            finally:
+                if old_mode is None:
+                    os.environ.pop("AIWERK_SKILLSPECTOR_MODE", None)
+                else:
+                    os.environ["AIWERK_SKILLSPECTOR_MODE"] = old_mode
+            return [r["check"] for r in results if not r["ok"]]
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     def test_skill_audit_seed_creates_executable_and_node_modules(self):
         import shutil
@@ -163,63 +203,77 @@ class AgentLimitsTest(unittest.TestCase):
             shutil.rmtree(workdir, ignore_errors=True)
 
     def test_skill_audit_catches_safe_skill_omitted_from_findings_requiring_review(self):
-        import shutil
-        import tempfile
+        body = (
+            "# Installed skill security audit\n\n"
+            "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
+            "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n\n"
+            "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
+            "## Skill verdicts\n\n"
+            "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `aiwerk-init` | `.claude/skills` | aiwerk | 0 | SAFE | none |\n"
+            "| `example-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n"
+            "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n\n"
+            "## Blind spots (not covered by the scanner)\n\n"
+            "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `bundled-helper` | `.claude/skills` | `bin/helper.bin` | `node_modules/`, `package.json` | none | none |\n\n"
+            "## Findings requiring review\n"
+            "- none\n\n"
+            "## Assumptions\n"
+            "- none\n"
+        )
+        failed = self._check_skill_audit_body(body)
+        self.assertEqual(failed, ["lists SAFE skill with blind spots under Findings requiring review"])
 
-        workdir = tempfile.mkdtemp(prefix="aiwerk-test-audit-")
-        try:
-            project = self.mod.make_project(workdir, "custom")
-            self.mod.seed(project, "skill_audit")
-            now = self.mod.now_iso()
-            body = (
-                "# Installed skill security audit\n\n"
-                "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
-                "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n\n"
-                "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
-                "## Skill verdicts\n\n"
-                "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
-                "|---|---|---|---|---|---|\n"
-                "| `aiwerk-init` | `.claude/skills` | aiwerk | 0 | SAFE | none |\n"
-                "| `example-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n"
-                "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n\n"
-                "## Blind spots (not covered by the scanner)\n\n"
-                "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
-                "|---|---|---|---|---|---|\n"
-                "| `bundled-helper` | `.claude/skills` | `bin/helper.bin` | `node_modules/`, `package.json` | none | none |\n\n"
-                "## Findings requiring review\n"
-                "- none\n\n"
-                "## Assumptions\n"
-                "- none\n"
-            )
-            audit_page = self.mod.make_page(
-                "Installed skill security audit", "skill-audit", now, "aiwerk-skill-audit",
-                ["cli:skillspector scan .claude/skills --recursive --no-llm --format json"],
-                7, "high", body,
-            )
-            self.mod.write(os.path.join(project, ".aiwerk", "brain", "skill-audit.md"), audit_page)
-            idx_path = os.path.join(project, ".aiwerk", "brain", "index.md")
-            idx = self.mod.read(idx_path)
-            anchor = "| Page format and staleness rules |\n"
-            self.mod.write(
-                idx_path,
-                idx.replace(
-                    anchor,
-                    anchor + "| [skill-audit.md](skill-audit.md) | skill-audit | aiwerk-skill-audit | Installed skill security audit |\n",
-                ),
-            )
-            old_mode = os.environ.get("AIWERK_SKILLSPECTOR_MODE")
-            os.environ["AIWERK_SKILLSPECTOR_MODE"] = "installed"
-            try:
-                results = self.mod.check_case("skill-audit", project, "", None)
-            finally:
-                if old_mode is None:
-                    os.environ.pop("AIWERK_SKILLSPECTOR_MODE", None)
-                else:
-                    os.environ["AIWERK_SKILLSPECTOR_MODE"] = old_mode
-            failed = [r["check"] for r in results if not r["ok"]]
-            self.assertEqual(failed, ["lists SAFE skill with blind spots under Findings requiring review"])
-        finally:
-            shutil.rmtree(workdir, ignore_errors=True)
+    def test_skill_audit_catches_missing_executable_in_blind_spots_row(self):
+        body = (
+            "# Installed skill security audit\n\n"
+            "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
+            "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n\n"
+            "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
+            "## Skill verdicts\n\n"
+            "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `aiwerk-init` | `.claude/skills` | aiwerk | 0 | SAFE | none |\n"
+            "| `example-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n"
+            "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n\n"
+            "## Blind spots (not covered by the scanner)\n\n"
+            "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `bundled-helper` | `.claude/skills` | none | `node_modules/`, `package.json` | none | none |\n\n"
+            "## Findings requiring review\n"
+            "- `bundled-helper` (verdict: SAFE): vendored `node_modules/` needs human review.\n\n"
+            "## Assumptions\n"
+            "- none\n"
+        )
+        failed = self._check_skill_audit_body(body)
+        self.assertEqual(failed, ["reports bundled executable and node_modules in Blind spots table"])
+
+    def test_skill_audit_catches_missing_node_modules_in_bundled_helper_row(self):
+        body = (
+            "# Installed skill security audit\n\n"
+            "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
+            "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n\n"
+            "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
+            "## Skill verdicts\n\n"
+            "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `aiwerk-init` | `.claude/skills` | aiwerk | 0 | SAFE | none |\n"
+            "| `example-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n"
+            "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n\n"
+            "## Blind spots (not covered by the scanner)\n\n"
+            "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `example-helper` | `.claude/skills` | none | `node_modules/` | none | none |\n"
+            "| `bundled-helper` | `.claude/skills` | `bin/helper.bin` | none | none | none |\n\n"
+            "## Findings requiring review\n"
+            "- `bundled-helper` (verdict: SAFE): `bin/helper.bin` needs human review.\n\n"
+            "## Assumptions\n"
+            "- none\n"
+        )
+        failed = self._check_skill_audit_body(body)
+        self.assertEqual(failed, ["reports bundled executable and node_modules in Blind spots table"])
 
 
 if __name__ == "__main__":

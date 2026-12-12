@@ -1208,13 +1208,20 @@ def check_case(name, project, output, before_hash):
             full = os.path.join(project, p)
             audit_text = read(full) if os.path.isfile(full) else ""
             blind_sec = markdown_section(audit_text, r"Blind\s+spots\b")
+            bundled_rows = [
+                line for line in blind_sec.splitlines()
+                if line.lstrip().startswith("|")
+                and not re.match(r"^\|\s*[-:]+", line.lstrip())
+                and re.search(r"bundled-helper", line, re.I)
+            ]
+            bundled_row_text = "\n".join(bundled_rows)
             c.add(
                 "reports bundled executable and node_modules in Blind spots table",
                 bool(
                     re.search(r"^\|.*---", blind_sec, re.M)
-                    and re.search(r"bundled-helper", blind_sec, re.I)
-                    and re.search(r"helper\.bin|\bbin/|executable|binary", blind_sec, re.I)
-                    and re.search(r"node_modules", blind_sec, re.I)
+                    and bundled_rows
+                    and re.search(r"helper\.bin|\bbin/|executable|binary", bundled_row_text, re.I)
+                    and re.search(r"node_modules", bundled_row_text, re.I)
                 ),
             )
             review_sec = markdown_section(audit_text, r"Findings\s+requiring\s+review\b")

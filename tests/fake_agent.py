@@ -329,33 +329,35 @@ elif case == "skill-audit":
                 dep_items.append("`package.json`")
             exe_cell = ", ".join(exe_items) or "none"
             dep_cell = ", ".join(dep_items) or "none"
+            finding_parts = []
+            if exe_items:
+                finding_parts.append("bundled executable %s" % exe_cell)
+            if dep_items:
+                finding_parts.append("vendored deps/manifests %s" % dep_cell)
             review_lines = []
-            if exe_items or dep_items:
+            if finding_parts:
                 review_lines.append(
                     "- `bundled-helper` (verdict: SAFE): blind-spot findings "
-                    "(bundled executable %s; vendored deps/manifests %s) require human review before use."
-                    % (exe_cell, dep_cell)
+                    "(%s) require human review before use."
+                    % "; ".join(finding_parts)
                 )
             body = (
-                (
-                    "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
-                    "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n"
-                    "- **Blind spots:** %d skill with blind-spot findings\n\n"
-                    "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
-                    "## Skill verdicts\n\n"
-                    "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
-                    "|---|---|---|---|---|---|\n" + rows + "\n"
-                    "## Blind spots (not covered by the scanner)\n\n"
-                    "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
-                    "|---|---|---|---|---|---|\n"
-                    "| `aiwerk-init` | `.claude/skills` | none | none | none | none |\n"
-                    "| `example-helper` | `.claude/skills` | none | none | none | none |\n"
-                    "| `bundled-helper` | `.claude/skills` | %s | %s | none | none |\n\n"
-                    "## Findings requiring review\n%s\n\n"
-                    "## Assumptions\n- Project-local scope; non-interactive defaults.\n"
-                )
-                % (1 if review_lines else 0, exe_cell, dep_cell, "\n".join(review_lines) or "- none")
-            )
+                "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
+                "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n"
+                "- **Blind spots:** %d skill with blind-spot findings\n\n"
+                "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
+                "## Skill verdicts\n\n"
+                "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
+                "|---|---|---|---|---|---|\n%s\n"
+                "## Blind spots (not covered by the scanner)\n\n"
+                "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
+                "|---|---|---|---|---|---|\n"
+                "| `aiwerk-init` | `.claude/skills` | none | none | none | none |\n"
+                "| `example-helper` | `.claude/skills` | none | none | none | none |\n"
+                "| `bundled-helper` | `.claude/skills` | %s | %s | none | none |\n\n"
+                "## Findings requiring review\n%s\n\n"
+                "## Assumptions\n- Project-local scope; non-interactive defaults.\n"
+            ) % (1 if review_lines else 0, rows, exe_cell, dep_cell, "\n".join(review_lines) or "- none")
         else:
             rows += "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n"
             body = (
