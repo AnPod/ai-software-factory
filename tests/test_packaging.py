@@ -110,6 +110,7 @@ class PackagingTest(unittest.TestCase):
         resolved_plugin_root = os.path.realpath(os.path.join(ROOT, source_path))
         self.assertEqual(os.path.commonpath([real_root, resolved_plugin_root]), real_root)
         self.assertTrue(os.path.isfile(os.path.join(resolved_plugin_root, "plugin.json")))
+        self.assertTrue(os.path.isdir(os.path.join(resolved_plugin_root, "skills")))
         self.assertEqual(
             os.path.realpath(os.path.join(resolved_plugin_root, "skills")),
             os.path.realpath(os.path.join(ROOT, "skills")),
@@ -146,18 +147,28 @@ class PackagingTest(unittest.TestCase):
         claude_market = json.loads(json.dumps(claude_market))
         codex_plugin = json.loads(json.dumps(codex_plugin))
 
-        codex_plugin["version"] = "9.9.9"
+        original_version = claude_plugin["version"]
+        drifted_version = "9.9.9" if original_version != "9.9.9" else "9.9.8"
+
+        codex_plugin["version"] = drifted_version
         errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
         self.assertTrue(errors)
         self.assertIn("version mismatch", "\n".join(errors))
 
-        codex_plugin["version"] = claude_plugin["version"]
-        claude_market["plugins"][0]["version"] = "9.9.9"
+        codex_plugin["version"] = original_version
+        claude_plugin["version"] = drifted_version
+        claude_market["plugins"][0]["version"] = drifted_version
         errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
         self.assertTrue(errors)
         self.assertIn("version mismatch", "\n".join(errors))
 
-        claude_market["plugins"][0]["version"] = claude_plugin["version"]
+        claude_plugin["version"] = original_version
+        claude_market["plugins"][0]["version"] = drifted_version
+        errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
+        self.assertTrue(errors)
+        self.assertIn("version mismatch", "\n".join(errors))
+
+        claude_market["plugins"][0]["version"] = original_version
         codex_plugin["license"] = "MIT"
         errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
         self.assertTrue(errors)
