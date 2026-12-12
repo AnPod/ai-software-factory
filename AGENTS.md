@@ -1,6 +1,6 @@
 # Working in this repository
 
-This repository (`AnPod/ai-software-factory`) contains the public AI Werk Agent Skills (`skills/aiwerk-*/SKILL.md`), the installer (`install.sh`), Claude Code plugin manifests (`.claude-plugin/`), headless CI recipes (`recipes/github-actions/`), unit tests (`tests/`), and deterministic agent evals (`evals/`). Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full rules a public skill must follow.
+This repository (`AnPod/ai-software-factory`) contains the public AI Werk Agent Skills (`skills/aiwerk-*/SKILL.md`), the installer (`install.sh`), Claude Code (`.claude-plugin/`) and Codex / Agent Plugins (`plugin.json`, `.agents/plugins/marketplace.json`) manifests, headless CI recipes (`recipes/github-actions/`), unit tests (`tests/`), and deterministic agent evals (`evals/`). Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full rules a public skill must follow.
 
 ## Core rules
 
@@ -9,7 +9,7 @@ This repository (`AnPod/ai-software-factory`) contains the public AI Werk Agent 
 - The brain format is defined in `skills/aiwerk-init/assets/brain/SCHEMA.md`. Keep `skills/aiwerk-refresh/scripts/brain_status.py`, the brain template (`skills/aiwerk-init/assets/brain/`), and the evals in sync with it.
 - Do not add network calls, downloads, or third-party dependencies to skills or scripts.
 - Keep GitHub Actions `uses:` lines in `.github/workflows/` and `recipes/github-actions/` pinned to full 40-character commit SHAs, using identical SHAs across workflows and recipes.
-- Keep `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` versions in sync.
+- Keep `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and root `plugin.json` versions, names, licenses, and authors in sync, and keep `.agents/plugins/marketplace.json` aligned with `plugin.json`.
 - Write plainly. **No em dashes** in docs, skills, or commit messages.
 
 ## Required checks before opening a PR
@@ -58,4 +58,4 @@ Maintainer skills for working in this repository live in `.claude/skills/`:
 |---|---|
 | `verify-repo` | Running the full local verification suite, checking eval selection, and checking `Aiwerk` cross-repo fact drift before opening or updating a PR |
 | `merge-pr` | Reviewing ruleset checks, distinguishing Copilot quota errors from regressions, and squash-merging a PR into `main` |
-| `release-prep` | Cutting a new release across `CHANGELOG.md`, `.claude-plugin/` manifests, tags/releases, `recipes/github-actions/` `AIWERK_REF`, and `AnPod/Aiwerk` `FACTORY_SHA` |
+| `release-prep` | Cutting a new release across `CHANGELOG.md`, `.claude-plugin/` and root `plugin.json` manifests, tags/releases, `recipes/github-actions/` `AIWERK_REF`, and `AnPod/Aiwerk` `FACTORY_SHA` |

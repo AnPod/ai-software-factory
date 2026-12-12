@@ -1,4 +1,4 @@
-"""Tests for Claude Code plugin/marketplace manifests and GitHub Actions recipes."""
+"""Tests for Claude Code and Codex plugin/marketplace manifests and GitHub Actions recipes."""
 
 import json
 import os
@@ -6,6 +6,31 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def validate_manifest_sync(claude_plugin, claude_market, codex_plugin):
+    """Return a list of drift errors across Claude and Codex plugin manifests."""
+    errors = []
+    claude_version = claude_plugin.get("version")
+    codex_version = codex_plugin.get("version")
+    if codex_version != claude_version:
+        errors.append(
+            "version mismatch: .claude-plugin/plugin.json has %r, plugin.json has %r"
+            % (claude_version, codex_version)
+        )
+    plugins = claude_market.get("plugins") or []
+    if not plugins or plugins[0].get("version") != claude_version:
+        market_version = plugins[0].get("version") if plugins else None
+        errors.append(
+            "version mismatch: .claude-plugin/plugin.json has %r, .claude-plugin/marketplace.json has %r"
+            % (claude_version, market_version)
+        )
+    for field in ("name", "license", "author", "homepage", "repository", "description"):
+        if codex_plugin.get(field) != claude_plugin.get(field):
+            errors.append(
+                "%s mismatch between .claude-plugin/plugin.json and plugin.json" % field
+            )
+    return errors
 
 
 class PackagingTest(unittest.TestCase):
@@ -32,6 +57,126 @@ class PackagingTest(unittest.TestCase):
         self.assertEqual(entry["version"], plugin["version"])
         self.assertNotIn("..", entry["source"])
         self.assertTrue(os.path.isdir(os.path.join(ROOT, entry["source"], "skills")))
+
+    def test_codex_plugin_manifests(self):
+        plugin_path = os.path.join(ROOT, "plugin.json")
+        market_path = os.path.join(ROOT, ".agents", "plugins", "marketplace.json")
+        claude_plugin_path = os.path.join(ROOT, ".claude-plugin", "plugin.json")
+        claude_market_path = os.path.join(ROOT, ".claude-plugin", "marketplace.json")
+        self.assertTrue(os.path.isfile(plugin_path))
+        self.assertTrue(os.path.isfile(market_path))
+        self.assertFalse(os.path.islink(plugin_path))
+        self.assertFalse(os.path.islink(market_path))
+
+        for path in (plugin_path, market_path, claude_plugin_path, claude_market_path):
+            with open(path, encoding="utf-8") as fh:
+                self.assertNotIn("\u2014", fh.read())
+
+        with open(plugin_path, encoding="utf-8") as fh:
+            codex_plugin = json.load(fh)
+        with open(market_path, encoding="utf-8") as fh:
+            market = json.load(fh)
+
+        self.assertEqual(
+            codex_plugin["$schema"], "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+        )
+        self.assertEqual(codex_plugin["name"], "aiwerk-skills")
+        self.assertRegex(codex_plugin["name"], r"^[a-z0-9]+(-[a-z0-9]+)*$")
+        self.assertRegex(codex_plugin["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(codex_plugin["license"], "Apache-2.0")
+        # The portable Agent Plugins format discovers the root skills/ folder automatically.
+        self.assertNotIn("skills", codex_plugin)
+
+        openai_ext = codex_plugin["extensions"]["com.openai"]
+        iface = openai_ext["interface"]
+        self.assertEqual(iface["displayName"], "AI Werk Skills")
+        self.assertEqual(iface["developerName"], codex_plugin["author"]["name"])
+        self.assertEqual(iface["websiteURL"], codex_plugin["author"]["url"])
+        self.assertTrue(iface["category"])
+
+        self.assertEqual(market["name"], "aiwerk-skills")
+        self.assertEqual(market["interface"]["displayName"], "AI Werk Skills")
+        self.assertIsInstance(market["plugins"], list)
+        self.assertGreaterEqual(len(market["plugins"]), 1)
+        entry = market["plugins"][0]
+        self.assertEqual(entry["name"], codex_plugin["name"])
+        source = entry["source"]
+        self.assertIsInstance(source, dict)
+        self.assertEqual(source["source"], "local")
+        source_path = source["path"]
+        self.assertTrue(source_path.startswith("./"))
+        self.assertNotIn("..", source_path)
+        real_root = os.path.realpath(ROOT)
+        resolved_plugin_root = os.path.realpath(os.path.join(ROOT, source_path))
+        self.assertEqual(os.path.commonpath([real_root, resolved_plugin_root]), real_root)
+        self.assertTrue(os.path.isfile(os.path.join(resolved_plugin_root, "plugin.json")))
+        self.assertEqual(
+            os.path.realpath(os.path.join(resolved_plugin_root, "skills")),
+            os.path.realpath(os.path.join(ROOT, "skills")),
+        )
+        policy = entry["policy"]
+        self.assertIn(policy["installation"], ("AVAILABLE", "INSTALLED_BY_DEFAULT", "NOT_AVAILABLE"))
+        self.assertIn(policy["authentication"], ("ON_INSTALL", "ON_USE"))
+        self.assertTrue(entry["category"])
+
+        # No duplicated skills in packaging directories (this never collides with a
+        # developer's locally excluded .agents/skills/ workspace folder).
+        self.assertEqual(sorted(os.listdir(os.path.join(ROOT, ".agents", "plugins"))), ["marketplace.json"])
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "plugins")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, ".codex-plugin")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, ".claude-plugin", "skills")))
+
+    def test_claude_and_codex_manifests_share_version_and_identity(self):
+        with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
+            claude_plugin = json.load(fh)
+        with open(os.path.join(ROOT, ".claude-plugin", "marketplace.json"), encoding="utf-8") as fh:
+            claude_market = json.load(fh)
+        with open(os.path.join(ROOT, "plugin.json"), encoding="utf-8") as fh:
+            codex_plugin = json.load(fh)
+        self.assertEqual(validate_manifest_sync(claude_plugin, claude_market, codex_plugin), [])
+
+    def test_manifest_sync_fails_when_claude_and_codex_versions_differ(self):
+        with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
+            claude_plugin = json.load(fh)
+        with open(os.path.join(ROOT, ".claude-plugin", "marketplace.json"), encoding="utf-8") as fh:
+            claude_market = json.load(fh)
+        with open(os.path.join(ROOT, "plugin.json"), encoding="utf-8") as fh:
+            codex_plugin = json.load(fh)
+        claude_plugin = json.loads(json.dumps(claude_plugin))
+        claude_market = json.loads(json.dumps(claude_market))
+        codex_plugin = json.loads(json.dumps(codex_plugin))
+
+        codex_plugin["version"] = "9.9.9"
+        errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
+        self.assertTrue(errors)
+        self.assertIn("version mismatch", "\n".join(errors))
+
+        codex_plugin["version"] = claude_plugin["version"]
+        claude_market["plugins"][0]["version"] = "9.9.9"
+        errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
+        self.assertTrue(errors)
+        self.assertIn("version mismatch", "\n".join(errors))
+
+        claude_market["plugins"][0]["version"] = claude_plugin["version"]
+        codex_plugin["license"] = "MIT"
+        errors = validate_manifest_sync(claude_plugin, claude_market, codex_plugin)
+        self.assertTrue(errors)
+        self.assertIn("license mismatch", "\n".join(errors))
+
+    def test_release_and_verify_docs_cover_claude_and_codex_manifests(self):
+        doc_paths = (
+            "AGENTS.md",
+            os.path.join(".claude", "skills", "release-prep", "SKILL.md"),
+            os.path.join(".claude", "skills", "verify-repo", "SKILL.md"),
+        )
+        for rel in doc_paths:
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertIn(".claude-plugin/plugin.json", text, rel)
+            self.assertIn(".claude-plugin/marketplace.json", text, rel)
+            self.assertIn("`plugin.json`", text, rel)
+            self.assertIn(".agents/plugins/marketplace.json", text, rel)
+            self.assertNotIn("\u2014", text, rel)
 
     def test_github_actions_recipes(self):
         recipes_dir = os.path.join(ROOT, "recipes", "github-actions")

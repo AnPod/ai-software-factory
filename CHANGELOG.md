@@ -7,6 +7,7 @@ All notable changes to AI Werk Skills are recorded here.
 ### Added
 
 - README includes a workflow diagram, examples for several kinds of projects, an explanation of how the brain stays current, and installation notes for Pi, Cursor CLI, Gemini CLI and Factory Droid.
+- Portable Agent Plugins / Codex manifest (`plugin.json`) and repository marketplace catalog (`.agents/plugins/marketplace.json`) exposing `./skills/` without duplicating skills, version-sync checks in `tests/test_packaging.py`, and `README.md` install notes for the Codex plugin marketplace and `npx skills add`.
 
 ### Security
 
