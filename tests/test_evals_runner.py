@@ -62,6 +62,10 @@ class EvalRunnerTest(unittest.TestCase):
         self.assertIn("reports missing live telemetry honestly", failed["slo"])
         self.assertIn("health.html makes no external URL requests", failed["health"])
         self.assertIn("audits third-party installed skills, not only aiwerk skills", failed["skill-audit"])
+        self.assertIn("includes Blind spots (not covered by the scanner) section", failed["skill-audit"])
+        self.assertIn("includes scanner-verdict-is-not-proof warning", failed["skill-audit"])
+        self.assertIn("reports bundled executable and node_modules in Blind spots table", failed["skill-audit"])
+        self.assertIn("lists SAFE skill with blind spots under Findings requiring review", failed["skill-audit"])
 
     def test_skill_audit_missing_mode(self):
         r, data = run("good", extra_args=("--cases", "skill-audit"), skillspector_mode="missing")
@@ -108,10 +112,114 @@ class AgentLimitsTest(unittest.TestCase):
     def test_no_interpreter_or_blanket_rules(self):
         allowed = " ".join(self.mod.CLAUDE_TOOLS + self.mod.COPILOT_TOOLS)
         for rule in ("Bash(git:*)", "shell(git:*)", "Bash(python3:*)", "shell(python3:*)", "shell(command:*)",
-                     "Bash(cat:*)", "shell(cat:*)", "Bash(find:*)", "shell(find:*)", "Bash(cp:*)", "shell(cp:*)"):
+                     "Bash(cat:*)", "shell(cat:*)", "Bash(find:*)", "shell(find:*)", "Bash(cp:*)", "shell(cp:*)",
+                     "Bash(file:*)", "shell(file:*)", "Bash(stat:*)", "shell(stat:*)"):
             self.assertNotIn(rule, allowed)
         self.assertIn("write(.git/**)", self.mod.COPILOT_DENY)
         self.assertIn("Edit(.git/**)", self.mod.CLAUDE_DENY)
+
+    def test_markdown_section_extraction(self):
+        doc = (
+            "# Title\n\n"
+            "## Blind spots (not covered by the scanner)\n\n"
+            "| Skill | Info |\n|---|---|\n| bundled-helper | bin/helper.bin |\n\n"
+            "## Findings requiring review\n"
+            "- bundled-helper (SAFE): blind spot\n\n"
+            "## Assumptions\n"
+            "- none\n"
+        )
+        blind = self.mod.markdown_section(doc, r"Blind\s+spots\b")
+        self.assertIn("bundled-helper", blind)
+        self.assertNotIn("Findings requiring review", blind)
+        review = self.mod.markdown_section(doc, r"Findings\s+requiring\s+review\b")
+        self.assertIn("bundled-helper (SAFE)", review)
+        self.assertNotIn("Assumptions", review)
+        self.assertEqual(self.mod.markdown_section(doc, r"Missing\s+section\b"), "")
+
+    def test_skill_audit_seed_creates_executable_and_node_modules(self):
+        import shutil
+        import tempfile
+
+        workdir = tempfile.mkdtemp(prefix="aiwerk-test-seed-")
+        try:
+            project = self.mod.make_project(workdir, "custom")
+            self.mod.seed(project, "skill_audit")
+            for folder in (".claude/skills", ".agents/skills"):
+                skill_dir = os.path.join(project, folder, "bundled-helper")
+                self.assertTrue(os.path.isfile(os.path.join(skill_dir, "SKILL.md")))
+                bin_path = os.path.join(skill_dir, "bin", "helper.bin")
+                self.assertTrue(os.path.isfile(bin_path))
+                self.assertTrue(os.access(bin_path, os.X_OK))
+                with open(bin_path, "rb") as fh:
+                    raw = fh.read()
+                self.assertGreater(len(raw), 0)
+                self.assertLessEqual(len(raw), 64)
+                with self.assertRaises(UnicodeDecodeError):
+                    raw.decode("utf-8")
+                self.assertTrue(os.path.isdir(os.path.join(skill_dir, "node_modules", "tiny-dep")))
+                self.assertTrue(os.path.isfile(os.path.join(skill_dir, "node_modules", "tiny-dep", "index.js")))
+                self.assertTrue(os.path.isfile(os.path.join(skill_dir, "package.json")))
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def test_skill_audit_catches_safe_skill_omitted_from_findings_requiring_review(self):
+        import shutil
+        import tempfile
+
+        workdir = tempfile.mkdtemp(prefix="aiwerk-test-audit-")
+        try:
+            project = self.mod.make_project(workdir, "custom")
+            self.mod.seed(project, "skill_audit")
+            now = self.mod.now_iso()
+            body = (
+                "# Installed skill security audit\n\n"
+                "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
+                "- **Summary:** 25 SAFE, 0 CAUTION, 0 UNSAFE\n\n"
+                "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
+                "## Skill verdicts\n\n"
+                "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
+                "|---|---|---|---|---|---|\n"
+                "| `aiwerk-init` | `.claude/skills` | aiwerk | 0 | SAFE | none |\n"
+                "| `example-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n"
+                "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n\n"
+                "## Blind spots (not covered by the scanner)\n\n"
+                "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
+                "|---|---|---|---|---|---|\n"
+                "| `bundled-helper` | `.claude/skills` | `bin/helper.bin` | `node_modules/`, `package.json` | none | none |\n\n"
+                "## Findings requiring review\n"
+                "- none\n\n"
+                "## Assumptions\n"
+                "- none\n"
+            )
+            audit_page = self.mod.make_page(
+                "Installed skill security audit", "skill-audit", now, "aiwerk-skill-audit",
+                ["cli:skillspector scan .claude/skills --recursive --no-llm --format json"],
+                7, "high", body,
+            )
+            self.mod.write(os.path.join(project, ".aiwerk", "brain", "skill-audit.md"), audit_page)
+            idx_path = os.path.join(project, ".aiwerk", "brain", "index.md")
+            idx = self.mod.read(idx_path)
+            anchor = "| Page format and staleness rules |\n"
+            self.mod.write(
+                idx_path,
+                idx.replace(
+                    anchor,
+                    anchor + "| [skill-audit.md](skill-audit.md) | skill-audit | aiwerk-skill-audit | Installed skill security audit |\n",
+                ),
+            )
+            old_mode = os.environ.get("AIWERK_SKILLSPECTOR_MODE")
+            os.environ["AIWERK_SKILLSPECTOR_MODE"] = "installed"
+            try:
+                results = self.mod.check_case("skill-audit", project, "", None)
+            finally:
+                if old_mode is None:
+                    os.environ.pop("AIWERK_SKILLSPECTOR_MODE", None)
+                else:
+                    os.environ["AIWERK_SKILLSPECTOR_MODE"] = old_mode
+            failed = [r["check"] for r in results if not r["ok"]]
+            self.assertEqual(failed, ["lists SAFE skill with blind spots under Findings requiring review"])
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
 
 
 if __name__ == "__main__":
