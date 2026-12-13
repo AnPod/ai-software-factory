@@ -56,7 +56,7 @@ Inspect `git diff --name-only origin/main...HEAD` (plus working tree changes) an
 
 1. **No em dashes:** check changed docs and skills for Unicode U+2014 (`\u2014`).
 2. **Changelog rule:** if any path under `skills/` changed, verify `CHANGELOG.md` under `## [Unreleased]` has a matching entry (unless the PR will intentionally carry the `no-changelog` label).
-3. **Plugin manifests:** verify `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` have matching `version` and `name`.
+3. **Plugin manifests:** verify `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and root `plugin.json` have matching `version`, `name`, `license`, and `author`, and that `.agents/plugins/marketplace.json` points to `./` with the same plugin `name`.
 4. **Action SHA pins:** verify every `uses:` line in `.github/workflows/` and `recipes/github-actions/` uses a full 40-character commit SHA and matching SHAs across workflows and recipes (`tests/test_packaging.py` enforces this too).
 5. **Visual/static check for generated HTML (only if `aiwerk-health` changed):** confirm any generated `health.html` has no external `http(s)://` URLs, no `<script>` tags, and renders cleanly at desktop and mobile widths.
 

@@ -1,6 +1,6 @@
 ---
 name: release-prep
-description: Prepare a versioned release of AI Werk Skills by auditing commits since the last tag, finalizing CHANGELOG.md, aligning .claude-plugin manifests, verifying all repo checks, and outlining post-release recipe and Aiwerk pin updates. Use when cutting or preparing a new version of AnPod/ai-software-factory.
+description: Prepare a versioned release of AI Werk Skills by auditing commits since the last tag, finalizing CHANGELOG.md, aligning .claude-plugin and Codex plugin manifests, verifying all repo checks, and outlining post-release recipe and Aiwerk pin updates. Use when cutting or preparing a new version of AnPod/ai-software-factory.
 ---
 
 # release-prep
@@ -22,7 +22,7 @@ git tag --sort=-v:refname | head -n 5
 git log --oneline <last-tag>..origin/main
 ```
 
-Compare those commits against `CHANGELOG.md` (`## [Unreleased]`), `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json`.
+Compare those commits against `CHANGELOG.md` (`## [Unreleased]`), `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, root `plugin.json`, and `.agents/plugins/marketplace.json`.
 
 ## Step 2: Update release metadata on a feature branch
 
@@ -31,9 +31,10 @@ On a branch created from `origin/main` (for example `chore/release-vX.Y.Z`):
 1. **`CHANGELOG.md`:**
    - Ensure every user-visible change since `<last-tag>` is accurately listed under the right heading (`Added`, `Changed`, `Fixed`, `Security`).
    - Move `## [Unreleased]` items into `## [X.Y.Z] - YYYY-MM-DD` (UTC date) and leave a clean `## [Unreleased]` section at the top if cutting the release now, or keep them under `## [Unreleased]` if preparing ahead of tagging.
-2. **`.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`:**
-   - Set `"version"` to `"X.Y.Z"` in both files.
-   - Verify the skill count in `marketplace.json` matches the actual count of `skills/*/SKILL.md` directories.
+2. **Plugin manifests (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, root `plugin.json`, and `.agents/plugins/marketplace.json`):**
+   - Set `"version"` to `"X.Y.Z"` in `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and root `plugin.json` so Claude Code and Codex versions stay in sync.
+   - Verify `name`, `license`, and `author` match across `.claude-plugin/plugin.json` and root `plugin.json`, and that `.agents/plugins/marketplace.json` points to `./` with the same plugin `name`.
+   - Verify the skill count in `.claude-plugin/marketplace.json` matches the actual count of `skills/*/SKILL.md` directories.
 3. **`README.md`:**
    - Confirm the skill count and skill table match `skills/` accurately.
 

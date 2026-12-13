@@ -179,6 +179,8 @@ When execution is allowed, `aiwerk-dispatch` uses the single harness configured 
 
 ### Installing per harness
 
+Cloning this repository and running `install.sh` (dry run by default, no network calls, tested end to end on Linux and macOS in CI) is the audited installation route. Plugin marketplace and `npx skills` commands below are convenience options.
+
 - **Claude Code (plugin marketplace):** add this repository as a marketplace and install the plugin directly from Claude Code:
   ```text
   /plugin marketplace add AnPod/ai-software-factory
@@ -186,12 +188,22 @@ When execution is allowed, `aiwerk-dispatch` uses the single harness configured 
   ```
   Or install from a local clone with `~/aiwerk-skills/install.sh --harness claude --apply`.
 - **GitHub Copilot CLI:** run `~/aiwerk-skills/install.sh --harness copilot --apply` in your repository (links into `.agents/skills`; Copilot CLI also reads `.github/skills` and `.claude/skills`). Add `--scope user` to install for every project.
-- **OpenAI Codex:** run `~/aiwerk-skills/install.sh --harness codex --apply` (links into `.agents/skills`, or `~/.agents/skills` with `--scope user`).
+- **OpenAI Codex (plugin marketplace):** add this repository as a marketplace with the Codex CLI, then install `aiwerk-skills` from the Plugins Directory:
+  ```bash
+  codex plugin marketplace add AnPod/ai-software-factory
+  ```
+  Tested: root `plugin.json` and `.agents/plugins/marketplace.json` are validated in unit tests and kept in version sync with `.claude-plugin/`, and registering the marketplace from a local clone with `codex plugin marketplace add` was executed; the plugin install step and Codex agent evals were not run (format-compatible). For the audited local-clone route, run `~/aiwerk-skills/install.sh --harness codex --apply` (links into `.agents/skills`, or `~/.agents/skills` with `--scope user`).
 - **OpenCode:** run `~/aiwerk-skills/install.sh --harness opencode --apply` (links into `.opencode/skills`, or `${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills` with `--scope user`; OpenCode also reads `.claude/skills` and `.agents/skills`).
 - **Pi:** run `~/aiwerk-skills/install.sh --harness pi --apply` (alias for `agents`; links into `.agents/skills`, or `~/.agents/skills` with `--scope user`).
 - **Cursor CLI:** run `~/aiwerk-skills/install.sh --harness cursor --apply` (links into `.cursor/skills`, or `~/.cursor/skills` with `--scope user`).
 - **Gemini CLI:** run `~/aiwerk-skills/install.sh --harness gemini --apply` (links into `.gemini/skills`, or `~/.gemini/skills` with `--scope user`).
 - **Factory Droid:** run `~/aiwerk-skills/install.sh --harness droid --apply` (links into `.factory/skills`, or `~/.factory/skills` with `--scope user`).
+- **Multi-harness via `npx skills`:** preview the available skills before installing, then add them with the community `skills` CLI:
+  ```bash
+  npx skills add AnPod/ai-software-factory --list
+  npx skills add AnPod/ai-software-factory
+  ```
+  Tested: listing from a local clone with `npx skills add <local-clone> --list` was executed and shows the 23 `aiwerk-*` skills from `skills/` plus the 3 repo-local contributor skills from `.claude/skills/` (`merge-pr`, `release-prep`, `verify-repo`). Installing via `npx skills add` and fetching from GitHub were not run, `npx skills` is not executed in this repository's CI, and per-harness evaluation coverage stays as listed in the table above. Use `git clone` plus `install.sh` when you want the audited, offline installer (which installs only the 23 `aiwerk-*` skills).
 
 ### Headless CI recipes
 
