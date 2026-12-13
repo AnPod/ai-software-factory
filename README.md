@@ -119,7 +119,7 @@ The stages follow a five-station delivery line. All 23 skills across setup, stag
 | `aiwerk-incident-to-spec` | 05 Operations | Turns a resolved incident into a new spec | available |
 | `aiwerk-slo` | 05 Operations | Summarises SLOs and error budgets | available |
 | `aiwerk-health` | Meta | Stage rollout, brain freshness, connector coverage | available |
-| `aiwerk-skill-audit` | Meta | Scans every installed skill with SkillSpector | available |
+| `aiwerk-skill-audit` | Meta | Scans every installed skill with SkillSpector and checks scanner blind spots | available |
 
 ## Examples
 

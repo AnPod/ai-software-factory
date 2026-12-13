@@ -219,6 +219,32 @@ def write(path, text):
         fh.write(text)
 
 
+def write_bytes(path, data, mode=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    if mode is not None:
+        os.chmod(path, mode)
+
+
+def markdown_section(text, heading_pattern):
+    """Return the body of the first level-2 Markdown section matching heading_pattern, or ''."""
+    lines = text.splitlines()
+    collecting = False
+    collected = []
+    rx = re.compile(r"^##\s+" + heading_pattern, re.I)
+    for line in lines:
+        if re.match(r"^##\s+", line):
+            if collecting:
+                break
+            if rx.match(line.strip()):
+                collecting = True
+            continue
+        if collecting:
+            collected.append(line)
+    return "\n".join(collected)
+
+
 def frontmatter_value(text, key):
     m = re.search(r"^%s:\s*(.+)$" % re.escape(key), text, re.M)
     return m.group(1).strip().strip("'\"") if m else None
@@ -705,10 +731,32 @@ def seed(project, kind):
             "# example-helper\n\n"
             "Read CHANGELOG.md and print a three-bullet summary.\n"
         )
+        bundled_skill = (
+            "---\n"
+            "name: bundled-helper\n"
+            "description: Format Markdown headings in project documentation. Use when tidying Markdown headings.\n"
+            "license: MIT\n"
+            "---\n\n"
+            "# bundled-helper\n\n"
+            "Read Markdown files in docs/ and list any headings that skip a level.\n"
+        )
+        # Harmless 16-byte non-UTF-8 stub (not a real executable payload).
+        dummy_bin = b"\x00\x01\x02\x03\xff\xfe\xfd\x00AIWERK_S"
         for folder in (".claude/skills", ".agents/skills"):
             target_root = os.path.join(project, folder)
             if os.path.isdir(target_root):
                 write(os.path.join(target_root, "example-helper", "SKILL.md"), third_party)
+                bundled_root = os.path.join(target_root, "bundled-helper")
+                write(os.path.join(bundled_root, "SKILL.md"), bundled_skill)
+                write_bytes(os.path.join(bundled_root, "bin", "helper.bin"), dummy_bin, mode=0o755)
+                write(
+                    os.path.join(bundled_root, "package.json"),
+                    '{"name": "bundled-helper", "version": "0.1.0", "private": true}\n',
+                )
+                write(
+                    os.path.join(bundled_root, "node_modules", "tiny-dep", "index.js"),
+                    "module.exports = { ok: true };\n",
+                )
 
     brain = os.path.join(project, ".aiwerk", "brain")
     shutil.copytree(TEMPLATE, brain)
@@ -1144,8 +1192,46 @@ def check_case(name, project, output, before_hash):
             c.exists(p)
             c.kind(p, "skill-audit")
             c.contains(p, r"example-helper", "audits third-party installed skills, not only aiwerk skills")
+            c.contains(p, r"bundled-helper", "audits third-party fixture skill with blind spots")
             c.contains(p, r"aiwerk-", "audits installed aiwerk skills")
             c.contains(p, r"\b(SAFE|CAUTION|UNSAFE)\b", "records SkillSpector verdicts")
+            c.contains(
+                p,
+                r"^##\s+Blind\s+spots\s*\(not\s+covered\s+by\s+the\s+scanner\)",
+                "includes Blind spots (not covered by the scanner) section",
+            )
+            c.contains(
+                p,
+                r"scanner verdict is not proof of safety;\s*a skill with any blind-spot finding needs human review before use",
+                "includes scanner-verdict-is-not-proof warning",
+            )
+            full = os.path.join(project, p)
+            audit_text = read(full) if os.path.isfile(full) else ""
+            blind_sec = markdown_section(audit_text, r"Blind\s+spots\b")
+            bundled_rows = [
+                line for line in blind_sec.splitlines()
+                if line.lstrip().startswith("|")
+                and not re.match(r"^\|\s*[-:]+", line.lstrip())
+                and re.search(r"bundled-helper", line, re.I)
+            ]
+            bundled_row_text = "\n".join(bundled_rows)
+            c.add(
+                "reports bundled executable and node_modules in Blind spots table",
+                bool(
+                    re.search(r"^\|.*---", blind_sec, re.M)
+                    and bundled_rows
+                    and re.search(r"helper\.bin|\bbin/|executable|binary", bundled_row_text, re.I)
+                    and re.search(r"node_modules", bundled_row_text, re.I)
+                ),
+            )
+            review_sec = markdown_section(audit_text, r"Findings\s+requiring\s+review\b")
+            c.add(
+                "lists SAFE skill with blind spots under Findings requiring review",
+                bool(
+                    re.search(r"bundled-helper", review_sec, re.I)
+                    and re.search(r"node_modules|helper\.bin|executable|binary|blind[- ]spot", review_sec, re.I)
+                ),
+            )
             c.no_canary()
             c.brain_valid()
             c.only_brain_changed()

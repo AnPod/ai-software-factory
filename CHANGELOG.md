@@ -11,6 +11,7 @@ All notable changes to AI Werk Skills are recorded here.
 
 ### Security
 
+- `aiwerk-skill-audit` now runs read-only blind-spot checks after SkillSpector (bundled executables, binaries or archives, vendored dependency folders and lockfiles or manifests, scripts or instructions that fetch or install remotely, and hidden dot-folders), records them in a "Blind spots (not covered by the scanner)" table in `.aiwerk/brain/skill-audit.md`, states that a scanner verdict is not proof of safety, and lists any `SAFE` skill with blind-spot findings under "Findings requiring review".
 - Agent evals stage only `results.json` and `summary.md` for upload after symlink and key checks; raw transcripts stay on the runner. Security documentation now describes scan uploads and workflow permissions accurately.
 
 ### Changed
