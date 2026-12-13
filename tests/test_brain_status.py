@@ -137,6 +137,63 @@ class BrainStatusTest(unittest.TestCase):
     def test_missing_folder(self):
         self.assertEqual(bs.main([os.path.join(self.dir, "nope")]), 2)
 
+    def test_generated_skill_audit_page_passes_strict(self):
+        self.write(
+            "index.md",
+            page(
+                "Brain index",
+                "index",
+                "2026-11-19T11:00:00Z",
+                1,
+                "| [project/stack.md](project/stack.md) |\n"
+                "| [project/owners.md](project/owners.md) |\n"
+                "| [skill-audit.md](skill-audit.md) |\n",
+            ),
+        )
+        audit_text = (
+            "---\n"
+            'title: "Installed skill security audit"\n'
+            "kind: skill-audit\n"
+            "gathered_at: 2026-11-19T11:30:00Z\n"
+            "gathered_by: aiwerk-skill-audit\n"
+            "sources:\n"
+            "  - cli:skillspector scan .claude/skills --recursive --no-llm --format json\n"
+            "  - cli:ls -laR .claude/skills\n"
+            "  - git:main@abc1234\n"
+            "ttl_days: 7\n"
+            "confidence: high\n"
+            "---\n\n"
+            "# Installed skill security audit\n\n"
+            "- **Scanner:** NVIDIA SkillSpector (`--recursive --no-llm`)\n"
+            "- **Folders scanned:** `.claude/skills`\n"
+            "- **Skills scanned:** `2` (`1` AI Werk, `1` third-party)\n"
+            "- **Summary:** `2 SAFE, 0 CAUTION, 0 UNSAFE`\n"
+            "- **Blind spots:** `1` skill with blind-spot findings\n"
+            "- **Completeness:** `complete`\n\n"
+            "Note: scanner verdict is not proof of safety; a skill with any blind-spot finding needs human review before use.\n\n"
+            "## Skill verdicts\n\n"
+            "| Skill | Folder | Origin | Score | Verdict | Findings |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `aiwerk-init` | `.claude/skills` | aiwerk | 0 | SAFE | none |\n"
+            "| `bundled-helper` | `.claude/skills` | third-party | 0 | SAFE | none |\n\n"
+            "## Blind spots (not covered by the scanner)\n\n"
+            "| Skill | Folder | Bundled executables / binaries / archives | Vendored deps / manifests | Remote fetch / install | Hidden dot-folders |\n"
+            "|---|---|---|---|---|---|\n"
+            "| `aiwerk-init` | `.claude/skills` | none | none | none | none |\n"
+            "| `bundled-helper` | `.claude/skills` | `bin/helper.bin` | `node_modules/`, `package.json` | none | none |\n\n"
+            "## Findings requiring review\n"
+            "- `bundled-helper` (verdict: SAFE): bundled executable `bin/helper.bin` and vendored `node_modules/` with `package.json` need human review before use.\n\n"
+            "## Assumptions\n"
+            "- Project-local scope.\n\n"
+            "## Human notes\n"
+            "<!-- Skills never edit this section. -->\n"
+        )
+        self.write("skill-audit.md", audit_text)
+        code, out = self.run_main("--strict")
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 problems", out)
+        self.assertIn("skill-audit.md", out)
+
 
 class TemplateTest(unittest.TestCase):
     def test_template_is_valid(self):
